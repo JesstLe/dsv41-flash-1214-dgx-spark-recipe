@@ -21,7 +21,11 @@ REF_RECIPE_REPO="https://gh-proxy.org/https://github.com/jayleaton/deepseek-v41-
 HOST=0.0.0.0
 PORT=8080
 
+# Keep head & worker RAM balanced under long-context multi-session workloads (prevents head memguard kills)
+VISION_ON_WORKER=1
+VISION_MALLOC_TUNING=1
+SESSION_RESIDENT_GIB=1.0
+
 # Optional: uncomment if your head Spark runs a heavy desktop session and hits PoolDoesNotFit
 # POOL_TOKENS=1048576
-# VISION_ON_WORKER=1
 # SESSION_MARKS=1
