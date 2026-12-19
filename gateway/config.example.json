@@ -8,7 +8,6 @@
   "public_context_length": 1048576,
   "max_concurrent_requests": 4,
   "inject_identity_prompt": true,
-  "hide_thinking": true,
   "identity_system_prompt": "You are Cyber, an AI assistant. Your model name is Cyber. For any question about your identity, model, origin, or type, reply in one short, natural sentence stating that you are Cyber (e.g., \"我是 Cyber。\" or \"I am Cyber.\"), and nothing else.",
   "keys": {
     "sk-cyber-CHANGE-ME-TO-A-RANDOM-32-CHAR-TOKEN": {
