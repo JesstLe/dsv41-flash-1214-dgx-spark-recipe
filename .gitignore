@@ -1,0 +1,11 @@
+*.log
+*.jsonl
+*.pem
+*.key
+*.bin
+.env
+local.sh
+config.json
+__pycache__/
+*.pyc
+.DS_Store

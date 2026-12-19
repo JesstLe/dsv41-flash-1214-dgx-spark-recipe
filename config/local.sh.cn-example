@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Copy to <upstream-repo>/scripts/local.sh and adjust WORKER / FABRIC_PEER to your ConnectX-7 IP.
+# Using the CX7 IP for WORKER lets rsync sync the 198 GiB weights & 94 GiB Engram over 200GbE.
+WORKER=user@10.20.0.12
+FABRIC_PEER=10.20.0.12
+
+# 1 = Blackfrost DERISKED EXL3 (Mia-AiLab/DeepSeek-V4.1-Flash-1214-DERISKED-EXL3-v3-2.9bpw)
+# 0 = Stock EXL3 (Mia-AiLab/DeepSeek-V4.1-Flash-1214-EXL3-v3-2.9bpw)
+DERISKED=1
+
+# Dedicated user-owned HF cache avoids root-owned .locks permission errors from previous containers.
+HF_CACHE=$HOME/.cache/dsv41-hf
+
+# China-friendly mirrors for downloads and Docker build dependencies
+export HF_ENDPOINT=https://hf-mirror.com
+ZIG_MIRRORS="https://zig.squirl.dev"
+TF_REPO="https://gh-proxy.org/https://github.com/ashhart/TensorFold.git"
+REF_RECIPE_REPO="https://gh-proxy.org/https://github.com/jayleaton/deepseek-v41-tensorfold-spark.git"
+
+# Serving bind & port (8080 plugs cleanly behind cyber-gateway.py on 127.0.0.1:8090)
+HOST=0.0.0.0
+PORT=8080
+
+# Optional: uncomment if your head Spark runs a heavy desktop session and hits PoolDoesNotFit
+# POOL_TOKENS=1048576
+# VISION_ON_WORKER=1
+# SESSION_MARKS=1

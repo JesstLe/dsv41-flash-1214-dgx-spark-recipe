@@ -1,0 +1,89 @@
+{
+  "_comment": "Merge these sections into ~/.t3/userdata/settings.json and place your gateway API key in ~/.t3/userdata/secrets/provider-env-<base64url(claude-dsv41-cyber)>-QU5USFJPUElDX0FQSV9LRVk.bin (raw UTF-8 bytes, no newline).",
+  "favorites": [
+    {
+      "provider": "claude-dsv41-cyber",
+      "model": "Cyber"
+    }
+  ],
+  "providerModelPreferences": {
+    "claude-dsv41-cyber": {
+      "hiddenModels": [
+        "claude-opus-5-5",
+        "claude-sonnet-5-5",
+        "claude-fable-5-1",
+        "claude-fable-5",
+        "claude-opus-5",
+        "claude-opus-4-8",
+        "claude-opus-4-7",
+        "claude-opus-4-6",
+        "claude-opus-4-5",
+        "claude-sonnet-5",
+        "claude-sonnet-4-6",
+        "claude-haiku-5-5",
+        "claude-haiku-4-5"
+      ],
+      "modelOrder": [
+        "Cyber"
+      ]
+    }
+  },
+  "providerInstances": {
+    "claude-dsv41-cyber": {
+      "driver": "claudeAgent",
+      "displayName": "Cyber",
+      "enabled": true,
+      "environment": [
+        { "name": "ANTHROPIC_BASE_URL", "value": "https://api.example.com", "sensitive": false },
+        { "name": "ANTHROPIC_MODEL", "value": "Cyber", "sensitive": false },
+        { "name": "ANTHROPIC_REASONING_MODEL", "value": "Cyber", "sensitive": false },
+        { "name": "ANTHROPIC_SMALL_FAST_MODEL", "value": "Cyber", "sensitive": false },
+        { "name": "CLAUDE_CODE_SUBAGENT_MODEL", "value": "Cyber", "sensitive": false },
+        { "name": "ANTHROPIC_AUTH_TOKEN", "value": "", "sensitive": false },
+        { "name": "CLAUDE_CODE_OAUTH_TOKEN", "value": "", "sensitive": false },
+        { "name": "CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR", "value": "", "sensitive": false },
+        { "name": "CLAUDE_CODE_API_KEY_HELPER", "value": "", "sensitive": false },
+        { "name": "CLAUDE_CODE_USE_BEDROCK", "value": "0", "sensitive": false },
+        { "name": "CLAUDE_CODE_USE_VERTEX", "value": "0", "sensitive": false },
+        { "name": "CLAUDE_CODE_USE_FOUNDRY", "value": "0", "sensitive": false },
+        { "name": "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "value": "1", "sensitive": false },
+        { "name": "API_TIMEOUT_MS", "value": "3000000", "sensitive": false },
+        { "name": "ANTHROPIC_DEFAULT_SONNET_MODEL", "value": "Cyber", "sensitive": false },
+        { "name": "ANTHROPIC_DEFAULT_SONNET_MODEL_NAME", "value": "Cyber", "sensitive": false },
+        { "name": "ANTHROPIC_DEFAULT_OPUS_MODEL", "value": "Cyber", "sensitive": false },
+        { "name": "ANTHROPIC_DEFAULT_OPUS_MODEL_NAME", "value": "Cyber", "sensitive": false },
+        { "name": "ANTHROPIC_DEFAULT_HAIKU_MODEL", "value": "Cyber", "sensitive": false },
+        { "name": "ANTHROPIC_DEFAULT_HAIKU_MODEL_NAME", "value": "Cyber", "sensitive": false },
+        { "name": "ANTHROPIC_DEFAULT_FABLE_MODEL", "value": "Cyber", "sensitive": false },
+        { "name": "ANTHROPIC_DEFAULT_FABLE_MODEL_NAME", "value": "Cyber", "sensitive": false },
+        { "name": "ANTHROPIC_API_KEY", "value": "", "sensitive": true, "valueRedacted": true }
+      ],
+      "config": {
+        "binaryPath": "claude",
+        "homePath": "~/.t3/userdata/provider-homes/custom/claude-dsv41-cyber",
+        "customModels": [
+          {
+            "slug": "Cyber",
+            "name": "Cyber",
+            "capabilities": {
+              "optionDescriptors": [
+                {
+                  "id": "effort",
+                  "label": "Reasoning",
+                  "type": "select",
+                  "options": [
+                    { "id": "low", "label": "Low" },
+                    { "id": "medium", "label": "Medium" },
+                    { "id": "high", "label": "High", "isDefault": true },
+                    { "id": "xhigh", "label": "Extra High" },
+                    { "id": "max", "label": "Max" }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  }
+}

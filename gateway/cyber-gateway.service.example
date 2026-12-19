@@ -1,0 +1,13 @@
+[Unit]
+Description=Stealth API Gateway for Cyber (OpenAI + Anthropic, 127.0.0.1:8090)
+After=network-online.target
+
+[Service]
+Type=simple
+Environment=CYBER_GATEWAY_CONFIG=%h/.config/cyber-gateway/config.json
+ExecStart=/usr/bin/python3 -u %h/dsv41-flash-1214-dgx-spark-recipe/gateway/cyber-gateway.py
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=default.target
