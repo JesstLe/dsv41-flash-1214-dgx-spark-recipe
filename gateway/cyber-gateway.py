@@ -131,6 +131,106 @@ def scrub_text(text: str, real_model: str | None, alias: str) -> str:
     return SCRUB_RE.sub(alias, text)
 
 
+THINKING_FIELDS = ("reasoning_content", "reasoning", "thinking")
+THINKING_BLOCK_TYPES = ("thinking", "redacted_thinking")
+THINKING_DELTA_TYPES = ("thinking_delta", "signature_delta")
+
+
+def strip_thinking_from_response(obj, is_anthropic: bool):
+    if not isinstance(obj, dict):
+        return obj
+    if is_anthropic:
+        content = obj.get("content")
+        if isinstance(content, list):
+            obj["content"] = [
+                b for b in content
+                if not (isinstance(b, dict) and b.get("type") in THINKING_BLOCK_TYPES)
+            ]
+    else:
+        choices = obj.get("choices")
+        if isinstance(choices, list):
+            for ch in choices:
+                if isinstance(ch, dict):
+                    msg = ch.get("message")
+                    if isinstance(msg, dict):
+                        for k in THINKING_FIELDS:
+                            msg.pop(k, None)
+    return obj
+
+
+class ThinkingStreamFilter:
+    def __init__(self, is_anthropic: bool):
+        self.is_anthropic = is_anthropic
+        self.hidden_blocks: set[int] = set()
+        self.index_map: dict[int, int] = {}
+        self.next_out_index = 0
+
+    def filter_event(self, obj):
+        if not isinstance(obj, dict):
+            return obj
+
+        if self.is_anthropic:
+            etype = obj.get("type")
+            if etype == "content_block_start":
+                orig_idx = obj.get("index")
+                block = obj.get("content_block")
+                btype = block.get("type") if isinstance(block, dict) else None
+                if btype in THINKING_BLOCK_TYPES:
+                    if isinstance(orig_idx, int):
+                        self.hidden_blocks.add(orig_idx)
+                    return None
+                if isinstance(orig_idx, int):
+                    out_idx = self.next_out_index
+                    self.next_out_index += 1
+                    self.index_map[orig_idx] = out_idx
+                    obj["index"] = out_idx
+                return obj
+
+            if etype == "content_block_delta":
+                orig_idx = obj.get("index")
+                delta = obj.get("delta")
+                dtype = delta.get("type") if isinstance(delta, dict) else None
+                if (isinstance(orig_idx, int) and orig_idx in self.hidden_blocks) or (
+                    dtype in THINKING_DELTA_TYPES
+                ):
+                    return None
+                if isinstance(orig_idx, int) and orig_idx in self.index_map:
+                    obj["index"] = self.index_map[orig_idx]
+                return obj
+
+            if etype == "content_block_stop":
+                orig_idx = obj.get("index")
+                if isinstance(orig_idx, int) and orig_idx in self.hidden_blocks:
+                    return None
+                if isinstance(orig_idx, int) and orig_idx in self.index_map:
+                    obj["index"] = self.index_map[orig_idx]
+                return obj
+
+            return obj
+
+        choices = obj.get("choices")
+        if not isinstance(choices, list) or not choices:
+            return obj
+
+        has_visible = False
+        for ch in choices:
+            if not isinstance(ch, dict):
+                has_visible = True
+                continue
+            delta = ch.get("delta")
+            if isinstance(delta, dict):
+                for k in THINKING_FIELDS:
+                    delta.pop(k, None)
+                if any(v is not None and v != "" for v in delta.values()):
+                    has_visible = True
+            if ch.get("finish_reason") is not None:
+                has_visible = True
+
+        if not has_visible and not obj.get("usage"):
+            return None
+        return obj
+
+
 def rewrite_model_fields(obj, alias: str):
     if isinstance(obj, dict):
         out = {}
@@ -510,6 +610,12 @@ class GatewayHandler(BaseHTTPRequestHandler):
                     self.log_message("user=%s ip=%s POST %s -> %d", user_label, self._client_ip(), path, resp.status)
                     return
 
+                hide_thinking = bool(
+                    key_meta["hide_thinking"]
+                    if isinstance(key_meta, dict) and "hide_thinking" in key_meta
+                    else cfg.get("hide_thinking", False)
+                )
+
                 if is_stream or "text/event-stream" in ctype.lower():
                     self.send_response(resp.status)
                     self._cors_headers()
@@ -519,44 +625,78 @@ class GatewayHandler(BaseHTTPRequestHandler):
                     self.send_header("Transfer-Encoding", "chunked")
                     self.end_headers()
 
+                    tfilter = ThinkingStreamFilter(is_anthropic) if hide_thinking else None
+                    event_lines: list[bytes] = []
+                    last_sent_at = time.monotonic()
+
+                    def flush_event(lines: list[bytes]) -> None:
+                        nonlocal ttft_ms, p_tok, c_tok, cached_tok, reason_tok, last_sent_at
+                        if not lines:
+                            return
+                        out_lines: list[bytes] = []
+                        drop_event = False
+                        for ln in lines:
+                            if ln.startswith(b"data:"):
+                                payload = ln[5:].strip()
+                                if payload and payload != b"[DONE]":
+                                    try:
+                                        obj = json.loads(payload.decode("utf-8"))
+                                        if ttft_ms is None:
+                                            if not is_anthropic:
+                                                ch = obj.get("choices") or []
+                                                d = (ch[0].get("delta") or {}) if ch else {}
+                                                if d.get("content") or d.get("reasoning_content") or d.get("tool_calls"):
+                                                    ttft_ms = int((time.perf_counter() - t0) * 1000)
+                                            elif obj.get("type") == "content_block_delta":
+                                                ttft_ms = int((time.perf_counter() - t0) * 1000)
+                                        u = obj.get("usage")
+                                        if isinstance(u, dict):
+                                            p_tok = int(u.get("prompt_tokens", u.get("input_tokens", p_tok)) or p_tok)
+                                            c_tok = int(u.get("completion_tokens", u.get("output_tokens", c_tok)) or c_tok)
+                                            pd = u.get("prompt_tokens_details") or {}
+                                            cd = u.get("completion_tokens_details") or {}
+                                            if isinstance(pd, dict) and pd.get("cached_tokens"):
+                                                cached_tok = int(pd["cached_tokens"])
+                                            if isinstance(cd, dict) and cd.get("reasoning_tokens"):
+                                                reason_tok = int(cd["reasoning_tokens"])
+                                        if is_anthropic and obj.get("type") == "message_start":
+                                            mu = (obj.get("message") or {}).get("usage") or {}
+                                            if isinstance(mu, dict):
+                                                p_tok = int(mu.get("input_tokens", p_tok) or p_tok)
+                                                cached_tok = int(mu.get("cache_read_input_tokens", cached_tok) or cached_tok)
+                                        obj = rewrite_model_fields(obj, alias)
+                                        if tfilter is not None:
+                                            obj = tfilter.filter_event(obj)
+                                            if obj is None:
+                                                drop_event = True
+                                                break
+                                        ln = b"data: " + json.dumps(obj, ensure_ascii=False).encode("utf-8") + b"\n"
+                                    except Exception:
+                                        pass
+                            out_lines.append(ln)
+                        if drop_event:
+                            now = time.monotonic()
+                            if now - last_sent_at >= 5.0:
+                                keepalive = (
+                                    b'event: ping\ndata: {"type": "ping"}\n\n'
+                                    if is_anthropic
+                                    else b": keepalive\n\n"
+                                )
+                                self._write_chunk(keepalive)
+                                last_sent_at = now
+                            return
+                        self._write_chunk(b"".join(out_lines))
+                        last_sent_at = time.monotonic()
+
                     while True:
                         line = resp.readline()
                         if not line:
+                            flush_event(event_lines)
                             break
-                        if line.startswith(b"data: "):
-                            payload = line[6:].strip()
-                            if payload and payload != b"[DONE]":
-                                try:
-                                    obj = json.loads(payload.decode("utf-8"))
-                                    # Track TTFT and token usage from OpenAI or Anthropic SSE events
-                                    if ttft_ms is None:
-                                        if not is_anthropic:
-                                            ch = obj.get("choices") or []
-                                            d = (ch[0].get("delta") or {}) if ch else {}
-                                            if d.get("content") or d.get("reasoning_content") or d.get("tool_calls"):
-                                                ttft_ms = int((time.perf_counter() - t0) * 1000)
-                                        elif obj.get("type") == "content_block_delta":
-                                            ttft_ms = int((time.perf_counter() - t0) * 1000)
-                                    u = obj.get("usage")
-                                    if isinstance(u, dict):
-                                        p_tok = int(u.get("prompt_tokens", u.get("input_tokens", p_tok)) or p_tok)
-                                        c_tok = int(u.get("completion_tokens", u.get("output_tokens", c_tok)) or c_tok)
-                                        pd = u.get("prompt_tokens_details") or {}
-                                        cd = u.get("completion_tokens_details") or {}
-                                        if isinstance(pd, dict) and pd.get("cached_tokens"):
-                                            cached_tok = int(pd["cached_tokens"])
-                                        if isinstance(cd, dict) and cd.get("reasoning_tokens"):
-                                            reason_tok = int(cd["reasoning_tokens"])
-                                    if is_anthropic and obj.get("type") == "message_start":
-                                        mu = (obj.get("message") or {}).get("usage") or {}
-                                        if isinstance(mu, dict):
-                                            p_tok = int(mu.get("input_tokens", p_tok) or p_tok)
-                                            cached_tok = int(mu.get("cache_read_input_tokens", cached_tok) or cached_tok)
-                                    obj = rewrite_model_fields(obj, alias)
-                                    line = b"data: " + json.dumps(obj, ensure_ascii=False).encode("utf-8") + b"\n"
-                                except Exception:
-                                    pass
-                        self._write_chunk(line)
+                        event_lines.append(line)
+                        if line in (b"\n", b"\r\n"):
+                            flush_event(event_lines)
+                            event_lines = []
                     self._write_chunk(b"")
                     self.log_message("user=%s ip=%s POST %s stream=true -> %d tok=%d+%d", user_label, self._client_ip(), path, resp.status, p_tok, c_tok)
                 else:
@@ -575,6 +715,8 @@ class GatewayHandler(BaseHTTPRequestHandler):
                             if isinstance(cd, dict) and cd.get("reasoning_tokens"):
                                 reason_tok = int(cd["reasoning_tokens"])
                         obj = rewrite_model_fields(obj, alias)
+                        if hide_thinking:
+                            obj = strip_thinking_from_response(obj, is_anthropic)
                         self._send_json(resp.status, obj)
                     except Exception:
                         cleaned = scrub_text(raw_resp.decode("utf-8", "ignore"), real_model, alias).encode("utf-8")
